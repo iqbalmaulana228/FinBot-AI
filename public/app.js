@@ -370,7 +370,7 @@ function renderAssistant(){
  const chat=S.chat.map(x=>'<div class="chat-bubble '+(x.role==="user"?"user":"bot")+'">'+esc(x.text).split(String.fromCharCode(10)).join("<br>")+'<small>'+esc(x.time||new Intl.DateTimeFormat("id-ID",{hour:"2-digit",minute:"2-digit"}).format(new Date()))+'</small></div>').join("");
  let inspect=empty("Waiting for a message","Send a sample command to inspect the structured parser result.");
  if(S.lastParser){
-  const parserLabel=S.lastParser.parser_mode==="gemini"?"Gemini AI":(S.lastParser.fallback_reason==="google_key_invalid"?"Demo parser · Gemini API key invalid":S.lastParser.fallback_reason==="google_key_missing"?"Demo parser · Gemini API key not configured":"Demo parser · Gemini setup required");
+  const parserLabel=S.lastParser.parser_mode==="gemini"?"Gemini AI":(S.lastParser.fallback_reason==="google_key_invalid"?"Demo parser · Gemini API key invalid":S.lastParser.fallback_reason==="google_key_missing"?"Demo parser · Gemini API key not configured":S.lastParser.fallback_reason==="google_response_invalid"?"Demo parser · AI response incomplete":"Demo parser · Gemini setup required");
   inspect='<div class="inspector-item"><span>Parser mode</span><strong>'+esc(parserLabel)+'</strong></div>'+
   '<div class="inspector-item"><span>Intent detected</span><strong>'+esc(S.lastParser.intent||"—")+'</strong></div>'+
   '<div class="inspector-item"><span>Structured output</span><div class="inspector-code">'+esc(JSON.stringify(S.lastParser,null,2))+'</div></div>';
