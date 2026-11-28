@@ -49,6 +49,10 @@ write = "own"
 read = "own"
 write = "own"
 
+[db.tables.currency_rates]
+read = "own"
+write = "own"
+
 [[secret]]
 name = "META_APP_SECRET"
 required = false
