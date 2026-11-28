@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Sign in · FinBot AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body class="auth-body">
+<main class="auth-card">
+  <div class="auth-brand"><span class="brand-mark"><span class="brand-mark-inner">F</span></span><div class="brand-copy"><strong>FinBot <b>AI</b></strong><small>PERSONAL FINANCE</small></div></div>
+  <h1 id="auth-title">Your money, in focus.</h1>
+  <p class="lead" id="auth-lead">Masuk menggunakan kode sekali pakai yang dikirim ke email. Tidak perlu membuat password.</p>
+  <form id="auth-form">
+    <input id="email" type="email" placeholder="nama@email.com" autocomplete="username webauthn" autocapitalize="off" required aria-label="Email">
+    <input id="code" type="text" placeholder="Kode 6 digit" autocomplete="one-time-code" inputmode="numeric" maxlength="6" hidden aria-label="Kode verifikasi">
+    <button id="submit" type="submit">Kirim kode masuk</button>
+    <button id="back" type="button" class="auth-secondary" hidden>Gunakan email lain</button>
+  </form>
+  <section class="passkey-panel" id="passkey-panel" hidden>
+    <strong style="font-size:11px;color:#06102b">Percepat masuk berikutnya</strong>
+    <p>Tambahkan passkey untuk masuk memakai sidik jari, wajah, atau kunci layar perangkat ini.</p>
+    <button id="passkey-add" type="button">Tambahkan passkey</button>
+    <button id="passkey-skip" type="button" class="auth-secondary">Nanti saja</button>
+  </section>
+  <p class="auth-msg" id="auth-msg" role="status" aria-live="polite"></p>
+</main>
+<script>
+(function(){
+  const A=window.hatchable&&window.hatchable.auth;
+  const form=document.getElementById('auth-form'),email=document.getElementById('email'),code=document.getElementById('code'),submit=document.getElementById('submit'),back=document.getElementById('back'),msg=document.getElementById('auth-msg'),panel=document.getElementById('passkey-panel');
+  let step='email',hasPasskey=false;
+  function safeNext(){const raw=new URLSearchParams(location.search).get('next')||'/';try{const next=new URL(raw,location.origin);if(next.origin!==location.origin||!raw.startsWith('/')||raw.startsWith('//'))return '/';return next.pathname+next.search+next.hash}catch(_){return '/'}}
+  function say(t,error){msg.textContent=t||'';msg.className='auth-msg'+(error?' error':'')}
+  function finish(){location.replace(safeNext())}
+  async function offer(user){if(!user){return}if(!hasPasskey&&A.supportsPasskeys()&&localStorage.getItem('finbot_passkey_declined')!=='1'){form.hidden=true;panel.hidden=false}else finish()}
+  form.addEventListener('submit',async e=>{e.preventDefault();submit.disabled=true;say('');try{if(!A)throw new Error('Layanan login belum siap. Muat ulang halaman.');if(step==='email'){const r=await A.startLogin({email:email.value.trim()});hasPasskey=!!r.has_passkey;if(hasPasskey&&A.supportsPasskeys()){try{const p=await A.signInWithPasskey({email:email.value.trim()});finish();return}catch(_){}}step='code';email.readOnly=true;code.hidden=false;back.hidden=false;submit.textContent='Verifikasi dan masuk';document.getElementById('auth-title').textContent='Check your inbox.';say('Kode enam digit sudah dikirim ke email Anda.')}else{const r=await A.verifyCode({email:email.value.trim(),code:code.value.trim()});await offer(r.user)}}catch(err){say(err.message||'Login gagal. Coba kembali.',true)}finally{submit.disabled=false}});
+  back.addEventListener('click',()=>{step='email';email.readOnly=false;code.hidden=true;back.hidden=true;code.value='';submit.textContent='Kirim kode masuk';document.getElementById('auth-title').textContent='Your money, in focus.';say('')});
+  document.getElementById('passkey-add').addEventListener('click',async()=>{try{await A.registerPasskey();finish()}catch(e){localStorage.setItem('finbot_passkey_declined','1');say('Passkey tidak ditambahkan. Anda tetap dapat masuk dengan email.',true);panel.hidden=true;finish()}});
+  document.getElementById('passkey-skip').addEventListener('click',()=>{localStorage.setItem('finbot_passkey_declined','1');finish()});
+  A?.getSession().then(s=>{if(s&&s.user)finish()}).catch(()=>{});
+})();
+</script>
+</body>
+</html>
