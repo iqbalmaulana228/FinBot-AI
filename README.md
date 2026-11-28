@@ -5,6 +5,11 @@ Personal finance workspace with a responsive web dashboard, shared transaction l
 **Live application:** https://finbot-ai.hatchable.site  
 **Hosting:** Hatchable  
 **Runtime:** Hatchable serverless JavaScript + PostgreSQL
+<img width="1873" height="942" alt="image" src="https://github.com/user-attachments/assets/4438d7e4-2c8c-4e71-9151-ab7083da313f" />
+<img width="1522" height="885" alt="image" src="https://github.com/user-attachments/assets/c1c6205b-7039-49b1-bacd-8bd100370a29" />
+<img width="1488" height="939" alt="image" src="https://github.com/user-attachments/assets/24ef16c4-aebf-4bc3-bf18-0e4b1bd8c5c4" />
+
+
 
 ## Features
 
