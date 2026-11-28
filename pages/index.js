@@ -56,7 +56,7 @@ export default async function (req, res) {
       <section class="content" id="page-content" aria-live="polite">
         <div class="loading-state"><span class="spinner"></span>Loading your finance workspace…</div>
       </section>
-      <footer class="app-footer"><span>FINBOT AI</span><span>Private by design · IDR workspace</span></footer>
+      <footer class="app-footer"><span>FINBOT AI</span><span>Private by design · Multi-currency workspace</span></footer>
     </main>
   </div>
   <div id="modal-root"></div>

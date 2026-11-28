@@ -4,7 +4,7 @@ const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
 const S = {
   page:"overview", user:{}, wallets:[], categories:[], overview:null,
-  transactions:[], budgets:[], report:null, whatsapp:null, waStatus:null,
+  transactions:[], budgets:[], report:null, whatsapp:null, waStatus:null, fx:null,
   filters:{q:"",type:"",source:"",deleted:false},
   chat:[{role:"bot",text:"Halo. Kirim contoh seperti “makan siang 35rb tunai”, “gaji masuk 8 juta”, atau tanyakan “saldo saya”."}],
   lastParser:null
@@ -21,8 +21,10 @@ const titles = {
 function esc(v){
  return String(v===null||v===undefined?"":v).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");
 }
-function money(v){
- return new Intl.NumberFormat("id-ID",{style:"currency",currency:"IDR",maximumFractionDigits:0}).format(Number(v||0));
+function money(v,currency="IDR"){
+ const code=String(currency||"IDR").toUpperCase();
+ const digits=["IDR","JPY","KRW"].includes(code)?0:2;
+ return new Intl.NumberFormat("id-ID",{style:"currency",currency:code,minimumFractionDigits:digits,maximumFractionDigits:digits}).format(Number(v||0));
 }
 function count(v){return new Intl.NumberFormat("id-ID").format(Number(v||0));}
 function date(v,time){
@@ -66,6 +68,7 @@ async function bootstrap(){
  S.wallets=d.wallets||[];
  S.categories=d.categories||[];
  S.whatsapp=d.whatsapp||null;
+ try{S.fx=await api("/api/currencies/rates");}catch(_){S.fx={rates:{IDR:1},available:false,stale:true};}
  updateUser();
 }
 async function fetchOverview(){S.overview=await api("/api/finance/overview");}
@@ -141,7 +144,8 @@ function table(rows,actions){
   const tone=income?"positive":(transfer?"neutral":"negative");
   const source=x.source==="whatsapp"?'<span class="source-badge source-wa">● WhatsApp</span>':'<span class="source-badge source-web">Web entry</span>';
   const category=transfer?(x.from_wallet_name||"")+" → "+(x.to_wallet_name||""):(x.category_name||"Uncategorized")+" · "+(x.wallet_name||"");
-  html+='<tr><td><div class="table-main"><span class="table-symbol">'+icon(x.category_icon||x.transaction_type)+'</span><span><strong>'+esc(x.description)+'</strong><small>'+date(x.occurred_at,true)+'</small></span></div></td><td>'+source+'</td><td>'+esc(category)+'</td><td class="amount-cell '+tone+'">'+prefix+' '+money(x.amount)+'</td>';
+  const amountText=transfer?money(x.amount,x.from_wallet_currency||x.currency||"IDR")+' → '+money(x.to_amount??x.amount,x.to_wallet_currency||x.to_currency||x.currency||"IDR"):money(x.amount,x.currency||x.wallet_currency||"IDR");
+  html+='<tr><td><div class="table-main"><span class="table-symbol">'+icon(x.category_icon||x.transaction_type)+'</span><span><strong>'+esc(x.description)+'</strong><small>'+date(x.occurred_at,true)+'</small></span></div></td><td>'+source+'</td><td>'+esc(category)+'</td><td class="amount-cell '+tone+'">'+prefix+' '+amountText+'</td>';
   if(actions)html+='<td><div class="table-actions"><button class="mini-action" data-edit="'+esc(x.id)+'" aria-label="Edit transaction" title="Edit">✎</button><button class="mini-action delete" data-delete="'+esc(x.id)+'" aria-label="Delete transaction" title="Delete">×</button></div></td>';
   html+='</tr>';
  });
@@ -162,7 +166,7 @@ async function renderOverview(){
   return '<div class="category-row"><span class="category-icon">'+icon(x.icon||x.name)+'</span><div class="category-info"><strong>'+esc(x.name)+'</strong><div class="progress"><span style="width:'+pct+'%"></span></div></div><span class="category-amount">'+money(x.total)+'</span></div>';
  }).join("")||empty("No spending categories yet","Category breakdown appears after your first expense.");
  $("#page-content").innerHTML=
- intro("A clearer view of your money","Your WhatsApp and manual records meet in one reliable ledger.",'<button class="button button-secondary" id="export-csv">↓ Export CSV</button>')+
+ intro("A clearer view of your money","Wallets keep their own currencies; summaries are converted to IDR using the latest reference rate.",'<button class="button button-secondary" id="export-csv">↓ Export CSV</button>')+
  '<div class="grid kpi-grid">'+
  kpi("TOTAL WALLET BALANCE",money(d.total_balance),(d.wallet_count||0)+" active wallets","▣")+
  kpi("INCOME THIS MONTH",money(d.month_income),"All recorded inflows","↙","green")+
@@ -178,11 +182,11 @@ async function renderOverview(){
 async function renderTransactions(){
  const live=S.transactions.filter(x=>x.status==="posted");
  const deleted=S.transactions.filter(x=>x.status==="deleted");
- const htmlDeleted=deleted.length?'<section class="card activity-card"><div class="activity-head"><div><h3>Recently deleted</h3><p>Restore soft-deleted entries.</p></div></div><div class="table-wrap"><table><thead><tr><th>Transaction</th><th>Amount</th><th>Date</th><th>Action</th></tr></thead><tbody>'+deleted.map(x=>'<tr><td>'+esc(x.description)+'</td><td class="amount-cell">'+money(x.amount)+'</td><td>'+date(x.occurred_at)+'</td><td><button class="button button-secondary button-small" data-restore="'+esc(x.id)+'">Restore</button></td></tr>').join("")+'</tbody></table></div></section>':'';
+ const htmlDeleted=deleted.length?'<section class="card activity-card"><div class="activity-head"><div><h3>Recently deleted</h3><p>Restore soft-deleted entries.</p></div></div><div class="table-wrap"><table><thead><tr><th>Transaction</th><th>Amount</th><th>Date</th><th>Action</th></tr></thead><tbody>'+deleted.map(x=>'<tr><td>'+esc(x.description)+'</td><td class="amount-cell">'+money(x.amount,x.currency||"IDR")+'</td><td>'+date(x.occurred_at)+'</td><td><button class="button button-secondary button-small" data-restore="'+esc(x.id)+'">Restore</button></td></tr>').join("")+'</tbody></table></div></section>':'';
  $("#page-content").innerHTML=
  intro("Transaction ledger","Search, review, revise, and restore every financial record.",'<button class="button button-primary" id="add-tx">＋ Add transaction</button>')+
  '<div class="toolbar"><input class="field" id="tx-q" placeholder="Search description or category…" value="'+esc(S.filters.q)+'"><select class="select" id="tx-type"><option value="">All types</option><option value="income">Income</option><option value="expense">Expense</option><option value="transfer">Transfer</option></select><select class="select" id="tx-source"><option value="">All sources</option><option value="whatsapp">WhatsApp</option><option value="web">Web</option></select><label style="font-size:9px;color:#7d8798;display:flex;gap:5px;align-items:center"><input id="tx-deleted" type="checkbox" '+(S.filters.deleted?"checked":"")+'> Include deleted</label><button class="button button-secondary button-small" id="reset-filters">Reset</button></div>'+
- '<section class="card activity-card"><div class="activity-head"><div><h3>All transactions</h3><p>'+count(S.transactions.length)+' record(s) shown</p></div><span class="section-label">IDR · ASIA/JAKARTA</span></div>'+table(live,true)+'</section>'+htmlDeleted;
+ '<section class="card activity-card"><div class="activity-head"><div><h3>All transactions</h3><p>'+count(S.transactions.length)+' record(s) shown</p></div><span class="section-label">MULTI-CURRENCY · ASIA/JAKARTA</span></div>'+table(live,true)+'</section>'+htmlDeleted;
  $("#tx-type").value=S.filters.type;$("#tx-source").value=S.filters.source;
  $("#add-tx").addEventListener("click",()=>openTxModal());
  $("#tx-type").addEventListener("change",e=>{S.filters.type=e.target.value;refreshTransactions()});
@@ -196,7 +200,7 @@ async function renderTransactions(){
 async function refreshTransactions(){try{await fetchTransactions();await renderTransactions();}catch(e){notify(e.message,true);}}
 async function removeTx(id){
  const tx=S.transactions.find(x=>x.id===id);
- if(!tx||!confirm('Move "'+tx.description+'" ('+money(tx.amount)+') to Recently deleted?'))return;
+ if(!tx||!confirm('Move "'+tx.description+'" ('+money(tx.amount,tx.currency||"IDR")+') to Recently deleted?'))return;
  try{await api("/api/transactions/"+encodeURIComponent(id),{method:"DELETE"});notify("Transaction moved to Recently deleted.");await refreshPageData();}
  catch(e){notify(e.message,true);}
 }
@@ -213,7 +217,7 @@ function openTxModal(existing){
  $("#modal-root").innerHTML=
  '<div class="modal-backdrop" id="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header class="modal-head"><h3 id="modal-title">'+(tx?"Edit transaction":"Add transaction")+'</h3><button id="close-modal" aria-label="Close">×</button></header>'+
  '<form class="modal-body" id="tx-form"><div class="type-switch" id="type-switch"><button type="button" data-type="expense">Expense</button><button type="button" data-type="income">Income</button><button type="button" data-type="transfer">Transfer</button></div><input type="hidden" id="tx-kind" value="'+type+'"><div class="form-grid">'+
- '<div class="form-field full"><label for="tx-amount">Amount (IDR)</label><input id="tx-amount" type="number" min="1" max="1000000000000" step="1" value="'+esc(tx?.amount||"")+'" required></div>'+
+ '<div class="form-field full"><label id="tx-amount-label" for="tx-amount">Amount</label><input id="tx-amount" type="number" min="0.01" max="1000000000000" step="0.01" value="'+esc(tx?.amount||"")+'" required></div><div class="form-field full insight-banner" id="tx-fx-preview" hidden></div>'+
  '<div class="form-field full"><label for="tx-description">Description</label><input id="tx-description" maxlength="240" value="'+esc(tx?.description||"")+'" placeholder="Lunch, salary, electricity…" required></div>'+
  '<div class="form-field" id="cat-field"><label for="tx-category">Category</label><select id="tx-category"></select></div>'+
  '<div class="form-field" id="wallet-field"><label for="tx-wallet">Wallet</label><select id="tx-wallet">'+options(S.wallets,tx?.wallet_id,"wallet")+'</select></div>'+
@@ -232,8 +236,50 @@ function openTxModal(existing){
   $("#tx-category").innerHTML=options(S.categories.filter(c=>c.category_type===t),tx?.category_id,"category");
   $("#tx-category").required=!transfer;$("#tx-wallet").required=!transfer;
   $("#tx-from").required=transfer;$("#tx-to").required=transfer;
+  updateAmountCurrency();
+ }
+ function updateAmountCurrency(){
+  const transfer=$("#tx-kind").value==="transfer";
+  const sourceId=transfer?$("#tx-from").value:$("#tx-wallet").value;
+  const targetId=$("#tx-to").value;
+  const source=S.wallets.find(w=>w.id===sourceId);
+  const target=S.wallets.find(w=>w.id===targetId);
+  const currency=source?.currency||"IDR";
+  const digits=["IDR","JPY","KRW"].includes(currency)?0:2;
+  $("#tx-amount-label").textContent="Amount ("+currency+")";
+  $("#tx-amount").step=digits===0?"1":"0.01";
+  $("#tx-amount").min=digits===0?"1":"0.01";
+  const preview=$("#tx-fx-preview");
+  if(!transfer||!source||!target||source.currency===target.currency){
+   preview.hidden=true;
+   return;
+  }
+  const rates=S.fx?.rates||{};
+  const factor=rates[source.currency]/rates[target.currency];
+  const amount=Number($("#tx-amount").value||0);
+  if(!(factor>0)){
+   preview.hidden=false;
+   preview.textContent="Kurs "+source.currency+" ke "+target.currency+" belum tersedia.";
+   return;
+  }
+  const targetDigits=["IDR","JPY","KRW"].includes(target.currency)?0:2;
+  const scale=10**targetDigits;
+  const converted=Math.round((amount*factor+Number.EPSILON)*scale)/scale;
+  preview.hidden=false;
+  preview.textContent="Estimasi diterima: "+money(converted,target.currency)+" · 1 "+source.currency+" = "+factor.toLocaleString("id-ID",{maximumFractionDigits:6})+" "+target.currency;
  }
  $$("#type-switch button").forEach(b=>b.addEventListener("click",()=>setType(b.dataset.type)));
+ $("#tx-wallet").addEventListener("change",updateAmountCurrency);
+ $("#tx-from").addEventListener("change",updateAmountCurrency);
+ $("#tx-to").addEventListener("change",updateAmountCurrency);
+ $("#tx-amount").addEventListener("input",updateAmountCurrency);
+ if(!tx){
+  const defaultWallet=S.wallets.find(w=>w.is_default)||S.wallets[0];
+  if(defaultWallet)$("#tx-wallet").value=defaultWallet.id;
+  if(defaultWallet)$("#tx-from").value=defaultWallet.id;
+  const otherWallet=S.wallets.find(w=>w.id!==defaultWallet?.id);
+  if(otherWallet)$("#tx-to").value=otherWallet.id;
+ }
  setType(type);
  $("#tx-form").addEventListener("submit",async e=>{
   e.preventDefault();
@@ -257,19 +303,29 @@ function openTxModal(existing){
  $("#tx-amount").focus();
 }
 async function renderWallets(){
- const cards=S.wallets.map(w=>'<article class="card wallet-card"><div class="wallet-card-top"><span class="wallet-mark">'+(w.wallet_type==="bank"?"▣":w.wallet_type==="ewallet"?"▤":"▱")+'</span>'+(w.is_default?'<span class="status-badge">DEFAULT</span>':'')+'</div><h3>'+esc(w.name)+'</h3><div class="wallet-balance">'+money(w.balance??w.opening_balance)+'</div><div class="wallet-meta">'+esc(String(w.wallet_type).toUpperCase())+' · Opening '+money(w.opening_balance)+'</div></article>').join("");
+ const cards=S.wallets.map(w=>{
+  const currency=w.currency||"IDR";
+  const converted=w.balance_idr!==null&&w.balance_idr!==undefined&&Number.isFinite(Number(w.balance_idr))?'<small>≈ '+money(w.balance_idr)+' IDR</small>':'';
+  return '<article class="card wallet-card"><div class="wallet-card-top"><span class="wallet-mark">'+(w.wallet_type==="bank"?"▣":w.wallet_type==="ewallet"?"▤":"▱")+'</span>'+(w.is_default?'<span class="status-badge">DEFAULT</span>':'')+'</div><h3>'+esc(w.name)+'</h3><div class="wallet-balance">'+money(w.balance??w.opening_balance,currency)+'</div><div class="wallet-meta">'+esc(currency)+' · Opening '+money(w.opening_balance,currency)+' '+converted+'</div></article>';
+ }).join("");
  $("#page-content").innerHTML=intro("Your accounts","Keep bank accounts, e-wallets, and cash in separate balances.",'<button class="button button-primary" id="add-wallet">＋ Add wallet</button>')+
  '<div class="grid wallet-grid">'+(cards||'<div class="card">'+empty("No wallets yet","Add a bank account, e-wallet, or cash wallet.")+'</div>')+'</div>'+
  '<div class="insight-banner" style="margin-top:16px"><span class="spark">✳</span><div><strong>One ledger, multiple wallets</strong><p>Transfers between your own wallets change balances but never count as new income or expenses.</p></div></div>';
  $("#add-wallet").addEventListener("click",openWalletModal);
 }
 function openWalletModal(){
- $("#modal-root").innerHTML='<div class="modal-backdrop" id="modal-backdrop"><section class="modal" role="dialog" aria-modal="true"><header class="modal-head"><h3>Add wallet</h3><button id="close-modal">×</button></header><form class="modal-body" id="wallet-form"><div class="form-grid"><div class="form-field full"><label>Wallet name</label><input id="wallet-name" maxlength="60" placeholder="BCA, Jago, Cash…" required></div><div class="form-field"><label>Wallet type</label><select id="wallet-type"><option value="bank">Bank</option><option value="ewallet">E-wallet</option><option value="cash">Cash</option><option value="other">Other</option></select></div><div class="form-field"><label>Opening balance (IDR)</label><input id="wallet-opening" type="number" min="0" step="1" value="0" required></div></div><div class="form-actions"><button type="button" class="button button-secondary" id="cancel-wallet">Cancel</button><button type="submit" class="button button-primary">Save wallet</button></div></form></section></div>';
+ $("#modal-root").innerHTML='<div class="modal-backdrop" id="modal-backdrop"><section class="modal" role="dialog" aria-modal="true"><header class="modal-head"><h3>Add wallet</h3><button id="close-modal">×</button></header><form class="modal-body" id="wallet-form"><div class="form-grid"><div class="form-field full"><label>Wallet name</label><input id="wallet-name" maxlength="60" placeholder="BCA, Jago, Cash…" required></div><div class="form-field"><label>Wallet type</label><select id="wallet-type"><option value="bank">Bank</option><option value="ewallet">E-wallet</option><option value="cash">Cash</option><option value="other">Other</option></select></div><div class="form-field"><label>Currency</label><select id="wallet-currency"><option value="IDR">IDR · Rupiah</option><option value="USD">USD · US Dollar</option><option value="SGD">SGD · Singapore Dollar</option><option value="MYR">MYR · Malaysian Ringgit</option><option value="EUR">EUR · Euro</option><option value="GBP">GBP · British Pound</option><option value="JPY">JPY · Japanese Yen</option><option value="CNY">CNY · Chinese Yuan</option><option value="KRW">KRW · South Korean Won</option><option value="AUD">AUD · Australian Dollar</option><option value="CAD">CAD · Canadian Dollar</option><option value="CHF">CHF · Swiss Franc</option><option value="THB">THB · Thai Baht</option><option value="HKD">HKD · Hong Kong Dollar</option><option value="PHP">PHP · Philippine Peso</option><option value="INR">INR · Indian Rupee</option></select></div><div class="form-field full"><label id="wallet-opening-label">Opening balance (IDR)</label><input id="wallet-opening" type="number" min="0" step="1" value="0" required></div></div><div class="form-actions"><button type="button" class="button button-secondary" id="cancel-wallet">Cancel</button><button type="submit" class="button button-primary">Save wallet</button></div></form></section></div>';
  $("#close-modal").addEventListener("click",modalClose);$("#cancel-wallet").addEventListener("click",modalClose);
  $("#modal-backdrop").addEventListener("click",e=>{if(e.target.id==="modal-backdrop")modalClose();});
+ $("#wallet-currency").addEventListener("change",()=>{
+  const currency=$("#wallet-currency").value;
+  const digits=["IDR","JPY","KRW"].includes(currency)?0:2;
+  $("#wallet-opening-label").textContent="Opening balance ("+currency+")";
+  $("#wallet-opening").step=digits===0?"1":"0.01";
+ });
  $("#wallet-form").addEventListener("submit",async e=>{
   e.preventDefault();
-  try{await api("/api/wallets",{method:"POST",body:{name:$("#wallet-name").value.trim(),wallet_type:$("#wallet-type").value,opening_balance:Number($("#wallet-opening").value)}});modalClose();notify("Wallet created.");await refreshPageData();}
+  try{await api("/api/wallets",{method:"POST",body:{name:$("#wallet-name").value.trim(),wallet_type:$("#wallet-type").value,currency:$("#wallet-currency").value,opening_balance:Number($("#wallet-opening").value)}});modalClose();notify("Wallet created.");await refreshPageData();}
   catch(err){notify(err.message,true);}
  });
 }
@@ -304,7 +360,7 @@ async function renderReports(){
  const monthRows=months.map(x=>'<tr><td>'+date(x.month)+'</td><td class="amount-cell positive">'+money(x.income)+'</td><td class="amount-cell negative">'+money(x.expense)+'</td><td class="amount-cell">'+money(Number(x.income)-Number(x.expense))+'</td></tr>').join("");
  const catRows=cats.map(x=>'<div class="category-row"><span class="category-icon">'+icon(x.icon||x.name)+'</span><div class="category-info"><strong>'+esc(x.name)+'</strong><small>'+x.transaction_count+' transactions</small></div><span class="category-amount">'+money(x.total)+'</span></div>').join("");
  const sourceRows=sources.map(x=>'<tr><td>'+esc(x.source==="whatsapp"?"WhatsApp":"Web")+'</td><td>'+x.count+'</td><td class="amount-cell">'+money(x.total)+'</td></tr>').join("");
- $("#page-content").innerHTML=intro("Financial reports","Review the past eight months, spending patterns, and capture channels.",'<button class="button button-secondary" id="report-export">↓ Export CSV</button>')+
+ $("#page-content").innerHTML=intro("Financial reports","Amounts are consolidated in IDR using the latest available reference rates.",'<button class="button button-secondary" id="report-export">↓ Export CSV</button>')+
  '<div class="grid kpi-grid">'+kpi("TOTAL INCOME",money(income),"Last 8 months","↙","green")+kpi("TOTAL EXPENSE",money(expense),"Last 8 months","↗","red")+kpi("NET MOVEMENT",money(income-expense),"Income less expenses","＋")+kpi("CATEGORIES TRACKED",String(cats.length),"With recorded expenses","◉")+'</div>'+
  '<div class="grid dashboard-grid"><section class="card"><div class="card-head"><div><h3>Monthly cash flow</h3><p>Actual recorded income and expenses</p></div></div><div class="table-wrap"><table><thead><tr><th>Month</th><th class="text-right">Income</th><th class="text-right">Expense</th><th class="text-right">Net</th></tr></thead><tbody>'+monthRows+'</tbody></table></div></section><section class="card"><div class="card-head"><div><h3>Expense categories</h3><p>Period-to-date distribution</p></div></div><div class="category-list">'+(catRows||empty("No category data","Category insights appear when you record expenses."))+'</div></section></div>'+
  '<section class="card activity-card"><div class="card-head"><div><h3>Capture sources</h3><p>Where your transactions are recorded</p></div></div><div class="table-wrap"><table><thead><tr><th>Source</th><th>Records</th><th class="text-right">Total amount</th></tr></thead><tbody>'+sourceRows+'</tbody></table></div></section>';
@@ -352,7 +408,7 @@ async function renderSettings(){
  '<div class="divider"></div><h3>Webhook configuration</h3><p>Set this URL in Meta for Developers → WhatsApp → Configuration and subscribe to the messages field.</p><div class="form-field"><label>Callback URL</label><input id="webhook-url" readonly value="'+esc(url)+'"></div><div class="form-actions" style="justify-content:flex-start"><button class="button button-secondary button-small" id="copy-webhook">Copy callback URL</button></div>'+
  '<div class="insight-banner" style="margin-top:16px"><span class="spark">✓</span><div><strong>Verified webhook design</strong><p>GET verification token, POST X-Hub-Signature-256, unique message ID, and deferred processing.</p></div></div>'+
  '<div class="section-label">MESSAGE METRICS</div><div class="grid" style="grid-template-columns:repeat(3,1fr);margin-top:10px"><div><div class="kpi-value" style="font-size:19px">'+count(stats.total)+'</div><div class="kpi-meta">Received</div></div><div><div class="kpi-value positive" style="font-size:19px">'+count(stats.processed)+'</div><div class="kpi-meta">Processed</div></div><div><div class="kpi-value negative" style="font-size:19px">'+count(stats.failed)+'</div><div class="kpi-meta">Failed</div></div></div></section>'+
- '<section class="card settings-card"><h3>AI provider</h3><p>Google Gemini interprets natural-language commands. Provider keys are managed by Hatchable and are never sent to the browser.</p><div class="insight-banner"><span class="spark">✳</span><div><strong>Gemini model family</strong><p>Uses the managed Gemini model alias. When Google credentials are not configured, the assistant falls back to a labelled demo parser for basic commands.</p></div></div><div class="divider"></div><h3>Secret management</h3><p>Enter Meta credentials in the project Setup page. Never paste them into chat, HTML, or a Git repository.</p><div class="inspector-item"><span>Required Meta values</span><div class="inspector-code">META_APP_SECRET<br>WHATSAPP_VERIFY_TOKEN<br>WHATSAPP_ACCESS_TOKEN<br>WHATSAPP_PHONE_NUMBER_ID</div></div><div class="inspector-item"><span>Graph API version</span><strong>v27.0</strong></div><div class="inspector-item"><span>Authentication</span><strong>Passwordless email code · platform session</strong></div><div class="inspector-item"><span>Data access</span><strong>Per-user row policies · private finance records</strong></div><div class="inspector-item"><span>Timezone / currency</span><strong>Asia/Jakarta · IDR</strong></div></section></div>';
+ '<section class="card settings-card"><h3>Currency rates</h3><p>Daily reference rates · cached for six hours.</p><div class="inspector-item"><span>Rate provider</span><strong>Frankfurter</strong></div><div class="inspector-item"><span>Rate date</span><strong>'+esc(S.fx?.as_of||"Not available")+(S.fx?.stale?" · cached":"")+'</strong></div><div class="form-actions" style="justify-content:flex-start"><button class="button button-secondary button-small" id="refresh-rates">Refresh exchange rates</button></div><div class="divider"></div><h3>AI provider</h3><p>Google Gemini interprets natural-language commands. Provider keys are managed by Hatchable and are never sent to the browser.</p><div class="insight-banner"><span class="spark">✳</span><div><strong>Gemini model family</strong><p>Uses the managed Gemini model alias. When Google credentials are not configured, the assistant falls back to a labelled demo parser for basic commands.</p></div></div><div class="divider"></div><h3>Secret management</h3><p>Enter Meta credentials in the project Setup page. Never paste them into chat, HTML, or a Git repository.</p><div class="inspector-item"><span>Required Meta values</span><div class="inspector-code">META_APP_SECRET<br>WHATSAPP_VERIFY_TOKEN<br>WHATSAPP_ACCESS_TOKEN<br>WHATSAPP_PHONE_NUMBER_ID</div></div><div class="inspector-item"><span>Graph API version</span><strong>v27.0</strong></div><div class="inspector-item"><span>Authentication</span><strong>Passwordless email code · platform session</strong></div><div class="inspector-item"><span>Data access</span><strong>Per-user row policies · private finance records</strong></div><div class="inspector-item"><span>Timezone / currency</span><strong>Asia/Jakarta · IDR</strong></div></section></div>';
  $("#generate-link").addEventListener("click",async()=>{
   const b=$("#generate-link");b.disabled=true;b.textContent="Generating…";
   try{
@@ -368,13 +424,24 @@ async function renderSettings(){
   catch(err){notify(err.message,true);}
  });
  $("#copy-webhook").addEventListener("click",()=>navigator.clipboard?.writeText(url).then(()=>notify("Webhook URL copied.")));
+ $("#refresh-rates").addEventListener("click",async()=>{
+  const button=$("#refresh-rates");button.disabled=true;button.textContent="Refreshing…";
+  try{
+   const updated=await api("/api/currencies/rates?refresh=true");
+   S.fx=updated;
+   if(!updated.available)throw new Error(updated.error||"Kurs belum tersedia.");
+   notify("Exchange rates updated · "+(updated.as_of||"latest"));
+   await refreshPageData();
+  }catch(err){notify(err.message,true);}
+  finally{button.disabled=false;button.textContent="Refresh exchange rates";}
+ });
 }
 function exportCsv(){
  const rows=S.transactions.length?S.transactions:(S.overview?.recent_transactions||[]);
- const header=["id","type","description","amount_idr","category","wallet","source","occurred_at","status"];
+ const header=["id","type","description","amount","currency","to_amount","to_currency","exchange_rate","category","wallet","source","occurred_at","status"];
  const lines=[header.join(",")];
  rows.forEach(x=>{
-  const fields=[x.id,x.transaction_type,x.description,x.amount,x.category_name||"",x.wallet_name||"",x.source,x.occurred_at,x.status||"posted"];
+  const fields=[x.id,x.transaction_type,x.description,x.amount,x.currency||"IDR",x.to_amount??"",x.to_currency||"",x.exchange_rate??"",x.category_name||"",x.wallet_name||x.from_wallet_name||"",x.source,x.occurred_at,x.status||"posted"];
   lines.push(fields.map(v=>'"'+String(v??"").replaceAll('"','""')+'"').join(","));
  });
  const blob=new Blob(["\uFEFF"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"});
